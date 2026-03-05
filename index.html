@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>育心会 デジタル使用同意システム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Meiryo', 'メイリオ', 'M PLUS Rounded 1c', sans-serif !important;
+            font-style: normal !important;
+        }
+        
+        body { background-color: #f4f7f9; color: #334155; }
+        
+        .container-print {
+            box-shadow: 0 20px 25px -5px rgba(0, 85, 150, 0.1);
+            background-color: white;
+            border-top: 12px solid #005596;
+            border-radius: 1.5rem;
+        }
+
+        .message-box {
+            position: relative;
+            background: linear-gradient(to right, #ffffff, #f0f7ff);
+            border-radius: 1rem;
+            border: 1px solid #e2e8f0;
+            overflow: hidden;
+        }
+        .message-box::before {
+            content: "";
+            position: absolute;
+            left: 0; top: 0; bottom: 0;
+            width: 8px;
+            background-color: #005596;
+        }
+
+        .consent-card {
+            border: 2px solid #e2e8f0;
+            transition: all 0.2s ease;
+        }
+        .consent-card-active {
+            border-color: #005596 !important;
+            background-color: #f0f7ff !important;
+            box-shadow: 0 4px 15px rgba(0, 85, 150, 0.2);
+        }
+
+        .pink-section {
+            background-color: #fff1f2;
+            border: 1px solid #ffe4e6;
+            border-radius: 1rem;
+        }
+
+        .upload-area {
+            border: 2px dashed #fda4af;
+            background-color: white;
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        .upload-area:hover {
+            border-color: #005596;
+            background-color: #f0f7ff;
+        }
+
+        @media print { .no-print { display: none !important; } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useRef, Fragment } = React;
+
+        const Icon = ({ name, className = "w-6 h-6" }) => {
+            const icons = {
+                CheckCircle: <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4L12 14.01l-3-3" />,
+                Camera: <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />,
+                Mail: <path d="m22 2-7 20-4-9-9-4Z" />
+            };
+            return (
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                    {icons[name]}
+                </svg>
+            );
+        };
+
+        const App = () => {
+            const GAS_URL = "https://script.google.com/macros/s/AKfycbz5y_O59gjAHFYU9OVHbwsJRQCk18AKqvs-nMH5J8rs9GjVjAHk56XDEN49QZhAiJuP/exec";
+            
+            const [formData, setFormData] = useState({
+                photoConsent: '同意する',
+                caricatureConsent: '同意する',
+                name: '',
+                address: ''
+            });
+            const [userPhoto, setUserPhoto] = useState(null);
+            const [isSubmitted, setIsSubmitted] = useState(false);
+            const [isSubmitting, setIsSubmitting] = useState(false);
+            const fileInputRef = useRef(null);
+
+            // 画像の選択とリサイズ処理
+            const handleFileChange = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const max_size = 900; // 長辺を900pxに制限
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > height) {
+                            if (width > max_size) { height *= max_size / width; width = max_size; }
+                        } else {
+                            if (height > max_size) { width *= max_size / height; height = max_size; }
+                        }
+
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        // JPEG形式で圧縮（0.7 = 70%の画質）
+                        const compressedData = canvas.toDataURL('image/jpeg', 0.7);
+                        setUserPhoto(compressedData);
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setIsSubmitting(true);
+
+                try {
+                    // 1. Google Apps Scriptへ送信
+                    // fetchのmode: 'no-cors'はレスポンスを受け取れないため、
+                    // GAS側で適切なレスポンスを返していれば通常のfetchで動作します。
+                    await fetch(GAS_URL, {
+                        method: "POST",
+                        mode: "no-cors", // GASへの簡易リクエスト
+                        headers: { "Content-Type": "text/plain" },
+                        body: JSON.stringify({
+                            ...formData,
+                            userPhotoData: userPhoto
+                        })
+                    });
+
+                    // 2. メールの構築
+                    const recipient = "hr_lm@med-ikushinkai.com";
+                    const subject = "顔写真掲載同意書回答";
+                    const body = `
+育心会 デジタル使用同意システムより回答がありました。
+
+■回答内容
+-----------------------------------------
+氏名：${formData.name}
+住所：${formData.address}
+
+顔写真掲載の同意：${formData.photoConsent}
+似顔絵掲載の同意：${formData.caricatureConsent}
+-----------------------------------------
+
+※画像データはGoogleドライブへ自動保存されました。
+`.trim();
+
+                    // メーラー起動
+                    window.location.href = `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+                    setIsSubmitted(true);
+                    window.scrollTo(0, 0);
+                } catch (err) {
+                    console.error("送信エラー:", err);
+                    alert("送信に失敗しました。時間をおいて再度お試しください。");
+                } finally {
+                    setIsSubmitting(false);
+                }
+            };
+
+            if (isSubmitted) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-4">
+                        <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl p-12 text-center border-t-8 border-[#005596]">
+                            <Icon name="CheckCircle" className="text-green-500 w-16 h-16 mx-auto mb-6" />
+                            <h2 className="text-2xl font-bold mb-4">送信の準備が整いました</h2>
+                            <p className="text-slate-600 mb-8 leading-relaxed">
+                                データはGoogleドライブへ保存されました。<br/>
+                                <span className="font-bold text-[#005596]">立ち上がったメールアプリでそのまま「送信」を押して完了してください。</span>
+                            </p>
+                            <button onClick={() => window.location.reload()} className="w-full py-4 bg-[#005596] text-white rounded-xl font-bold">トップに戻る</button>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen py-10 px-4 flex justify-center">
+                    <div className="container-print max-w-3xl w-full p-8 md:p-12 relative overflow-hidden text-slate-700">
+                        
+                        <div className="text-center mb-10 border-b pb-8">
+                            <h1 className="text-3xl md:text-4xl font-bold text-[#005596] tracking-[0.2em]">使 用 同 意 書</h1>
+                        </div>
+
+                        <form onSubmit={handleSubmit} className="space-y-12">
+                            
+                            <section className="message-box p-8 md:p-10 space-y-6">
+                                <p className="text-slate-700 text-lg md:text-xl leading-relaxed font-medium">
+                                    育心会グループでは、日頃の診療活動や子育て支援の活動を広く内外に広報することによって、地域の皆様に当法人の目指す診療内容や理念をより深くご理解いただきたいと考えております。
+                                </p>
+                                <p className="text-slate-500 text-base md:text-lg leading-relaxed pt-4 border-t border-blue-100/50">
+                                    つきましては、公式ホームページ、インターネット媒体（各種SNS）への「顔写真」および「似顔絵」の掲載に関し、以下の通り同意の確認をお願い申し上げます。
+                                </p>
+                            </section>
+
+                            <section className="space-y-8">
+                                <div className="flex items-center gap-3 border-l-4 border-[#005596] pl-4">
+                                    <h2 className="text-xl font-bold text-slate-800">1. 掲載に関する同意確認</h2>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    {[
+                                        { id: 'photoConsent', label: '顔写真の掲載' },
+                                        { id: 'caricatureConsent', label: '似顔絵の掲載' }
+                                    ].map(f => (
+                                        <div key={f.id} className={`consent-card p-6 rounded-2xl ${formData[f.id] === '同意する' ? 'consent-card-active' : 'bg-slate-50 border-slate-100'}`}>
+                                            <p className="font-bold text-center mb-6 text-slate-700">{f.label}</p>
+                                            <div className="flex justify-center gap-4">
+                                                {['同意する', '同意しない'].map(v => (
+                                                    <label key={v} className={`flex items-center gap-2 cursor-pointer bg-white px-4 py-3 rounded-xl border-2 transition-all hover:border-[#005596] ${formData[f.id] === v ? 'border-[#005596] text-[#005596] font-bold' : 'border-slate-200 text-slate-400'}`}>
+                                                        <input type="radio" name={f.id} value={v} checked={formData[f.id] === v} onChange={(e) => setFormData({...formData, [f.id]: e.target.value})} className="hidden" />
+                                                        <span className="text-xl">{v}</span>
+                                                    </label>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+
+                            <section className="space-y-6">
+                                <div className="flex items-center gap-3 border-l-4 border-[#005596] pl-4">
+                                    <h2 className="text-xl font-bold text-slate-800">2. 似顔絵制作に使用する写真について</h2>
+                                </div>
+                                <div className="pink-section p-8 md:p-10 shadow-inner space-y-8">
+                                    <p className="text-base font-bold text-slate-700 border-b border-pink-200 pb-2">以下の条件を満たす画像データを送信してください：</p>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+                                        <div className="space-y-3">
+                                            {["上半身が映っているもの", "ドクターコートを着用", "背景が「無地」であるもの"].map((text, i) => (
+                                                <div key={i} className="bg-white/80 p-3 rounded-xl flex items-center gap-3 border border-pink-100 text-sm">
+                                                    <span className="bg-pink-500 w-5 h-5 rounded-full flex items-center justify-center text-white text-[10px] font-bold">{i+1}</span>
+                                                    <span className="font-medium">{text}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <div className="flex flex-col items-center">
+                                            <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
+                                            <div onClick={() => fileInputRef.current.click()} className="w-full aspect-square md:w-44 upload-area rounded-3xl flex flex-col items-center justify-center overflow-hidden shadow-inner relative">
+                                                {userPhoto ? <img src={userPhoto} className="w-full h-full object-cover" /> : <div className="text-center text-pink-300"><Icon name="Camera" className="w-12 h-12 mx-auto mb-2" /><p className="text-xs font-bold">写真を添付</p></div>}
+                                            </div>
+                                            {userPhoto && <button type="button" onClick={() => setUserPhoto(null)} className="mt-3 text-xs text-red-500 font-bold underline">選び直す</button>}
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section className="space-y-10 pt-10 border-t border-slate-100">
+                                <div className="space-y-10">
+                                    <div className="flex items-end border-b-2 border-slate-200 pb-2 focus-within:border-[#005596] transition-all">
+                                        <span className="text-sm font-bold text-slate-400 mr-6 tracking-widest">氏名</span>
+                                        <input type="text" required value={formData.name} className="w-full bg-transparent outline-none font-medium text-lg text-slate-800" placeholder="お名前を入力してください" onChange={(e) => setFormData({...formData, name: e.target.value})} />
+                                    </div>
+                                    <div className="flex items-end border-b-2 border-slate-200 pb-2 focus-within:border-[#005596] transition-all">
+                                        <span className="text-sm font-bold text-slate-400 mr-6 tracking-widest">住所</span>
+                                        <input type="text" required value={formData.address} className="w-full bg-transparent outline-none font-medium text-lg text-slate-800" placeholder="ご住所を入力してください" onChange={(e) => setFormData({...formData, address: e.target.value})} />
+                                    </div>
+                                </div>
+                            </section>
+
+                            <div className="pt-10 text-center space-y-12 no-print">
+                                <button type="submit" disabled={isSubmitting} className={`w-full md:w-96 py-6 rounded-full font-bold text-2xl shadow-xl transition-all flex items-center justify-center gap-4 ${isSubmitting ? 'bg-slate-300 cursor-not-allowed' : 'bg-[#005596] text-white hover:bg-blue-800 shadow-[#005596]/20'}`}>
+                                    {isSubmitting ? "送信中..." : "同意して送信"}
+                                    {!isSubmitting && <Icon name="Mail" className="w-8 h-8" />}
+                                </button>
+                                <div className="space-y-2 opacity-60 text-sm">
+                                    <p className="font-medium leading-relaxed italic">〒212-0014 神奈川県川崎市幸区大宮町1310 ミューザ川崎2階 228区画及び231-2区画</p>
+                                    <p className="font-bold uppercase tracking-[0.3em]">医療法人社団 育心会</p>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
